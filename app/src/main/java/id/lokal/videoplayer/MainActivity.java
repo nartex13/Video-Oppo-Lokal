@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
         });
         // Posisi garis bawah baru bisa dihitung setelah tab selesai diukur
         findViewById(R.id.tabRow).addOnLayoutChangeListener(
-                (v, l, t, r, btm, ol, ot, or, ob) -> updateTabs(pager.getCurrentItem(), 0f));
+                (v, l, t, r, btm, ol, ot, or, ob) -> v.post(() -> updateTabs(pager.getCurrentItem(), 0f)));
     }
 
     /** Garis bawah & warna teks tab bergeser halus mengikuti jari. */
@@ -362,14 +362,12 @@ public class MainActivity extends Activity {
             tabText[i].setTextColor((int) argb.evaluate(f, GREY, WHITE));
         }
         View a = (View) tabText[position].getParent(), b = (View) tabText[next].getParent();
-        if (a.getWidth() == 0) return;
+        if (a.getWidth() == 0 || tabIndicator.getWidth() == 0) return;
         float x = a.getLeft() + (b.getLeft() - a.getLeft()) * offset;
-        int w = Math.round(a.getWidth() + (b.getWidth() - a.getWidth()) * offset);
-        ViewGroup.LayoutParams lp = tabIndicator.getLayoutParams();
-        if (lp.width != w) {
-            lp.width = w;
-            tabIndicator.setLayoutParams(lp);
-        }
+        float w = a.getWidth() + (b.getWidth() - a.getWidth()) * offset;
+        // Pakai skala, bukan ubah ukuran: tidak memicu hitung ulang layout di setiap frame
+        tabIndicator.setPivotX(0f);
+        tabIndicator.setScaleX(w / tabIndicator.getWidth());
         tabIndicator.setTranslationX(x);
     }
 

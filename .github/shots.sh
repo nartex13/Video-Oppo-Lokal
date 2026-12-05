@@ -55,11 +55,12 @@ if [ -n "$B" ]; then
   shot 5-pilih 2
 fi
 
-# Tes swipe: dari tab Videos geser ke kiri, harus pindah ke Folders
+# Tes swipe: jepret saat jari masih di tengah geseran (halaman harus terlihat ikut bergerak)
 start_main; sleep 5
-adb shell input swipe 900 1300 150 1320 150
-shot 7-swipe-ke-folders 2
-adb shell input swipe 150 1300 900 1290 150
+adb shell input swipe 900 1300 250 1310 3000 &
+sleep 1.8; adb exec-out screencap -p > shots/7a-swipe-tengah.png
+wait; shot 7-swipe-ke-folders 2
+adb shell input swipe 150 1300 900 1290 400
 shot 8-swipe-balik-ke-videos 2
 
 # Pemutar

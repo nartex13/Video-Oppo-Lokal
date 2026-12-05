@@ -79,7 +79,7 @@
 
         <View
             android:id="@+id/tabIndicator"
-            android:layout_width="0dp"
+            android:layout_width="100dp"
             android:layout_height="3dp"
             android:layout_gravity="bottom|start"
             android:background="#FFFFFF" />
