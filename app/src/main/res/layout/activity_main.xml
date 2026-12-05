@@ -135,7 +135,7 @@
                 android:layout_width="30dp"
                 android:layout_height="30dp"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_nav_local" />
+                android:src="@drawable/ic_nav_local_fill" />
             <TextView
                 android:id="@+id/navLocalText"
                 style="@style/NavText"

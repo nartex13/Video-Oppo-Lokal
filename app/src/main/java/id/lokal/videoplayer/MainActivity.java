@@ -148,6 +148,10 @@ public class MainActivity extends Activity {
                             refreshMe();
                         }).show());
 
+        // Buka tab tertentu lewat intent (dipakai juga untuk screenshot otomatis)
+        tab = Math.max(0, Math.min(2, getIntent().getIntExtra("tab", TAB_VIDEOS)));
+        me = getIntent().getBooleanExtra("me", false);
+
         if (!hasPermission()) askPermission();
         applyUi();
     }
@@ -232,6 +236,8 @@ public class MainActivity extends Activity {
         bottomNav.setVisibility(videoAdapter.selectMode ? View.GONE : View.VISIBLE);
         selectBar.setVisibility(videoAdapter.selectMode ? View.VISIBLE : View.GONE);
 
+        navLocalIcon.setImageResource(me ? R.drawable.ic_nav_local : R.drawable.ic_nav_local_fill);
+        navMeIcon.setImageResource(me ? R.drawable.ic_person_fill : R.drawable.ic_person);
         navLocalIcon.setImageTintList(ColorStateList.valueOf(me ? GREY : WHITE));
         navMeIcon.setImageTintList(ColorStateList.valueOf(me ? WHITE : GREY));
         navLocalText.setTextColor(me ? GREY : WHITE);
