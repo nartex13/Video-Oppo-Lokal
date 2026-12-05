@@ -5,6 +5,10 @@ PKG=id.lokal.videoplayer
 mkdir -p shots
 
 adb shell svc power stayon true
+# Sembunyikan dialog "isn't responding" & petunjuk layar penuh bawaan emulator
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure immersive_mode_confirmations confirmed
+sleep 40
 adb shell input keyevent 82
 adb shell settings put system screen_off_timeout 1800000
 
@@ -33,7 +37,8 @@ adb install -r -g app/build/outputs/apk/release/app-release.apk
 shot() { sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; }
 start_main() { adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "$@"; }
 
-start_main;                      shot 1-videos 8
+start_main;                      shot 1-videos 10
+adb shell uiautomator dump /sdcard/ui1.xml >/dev/null; adb shell cat /sdcard/ui1.xml > shots/debug-ui-videos.txt
 start_main --ei tab 1;           shot 2-folders 4
 start_main --ei tab 2;           shot 3-playlists 4
 start_main --ez me true;         shot 4-me 4
@@ -58,5 +63,5 @@ sleep 9
 adb shell input tap 540 300   # tampilkan kontrol
 shot 6-player 1
 
-adb logcat -d -t 300 | grep -iE "videoplayer|vlc|AndroidRuntime" | tail -60 || true
+adb logcat -d | grep -iE "videoplayer|lokal|AndroidRuntime|FATAL" | tail -200 > shots/debug-logcat.txt || true
 exit 0

@@ -60,4 +60,4 @@ jobs:
         run: |
           ls -la shots
           gh release delete screenshots --yes --cleanup-tag || true
-          gh release create screenshots shots/*.png --prerelease --title "Screenshots" --notes "Screenshot otomatis dari emulator (${{ github.sha }})" --target ${{ github.sha }}
+          gh release create screenshots shots/*.png shots/*.txt --prerelease --title "Screenshots" --notes "Screenshot otomatis dari emulator (${{ github.sha }})" --target ${{ github.sha }}
