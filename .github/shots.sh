@@ -59,8 +59,13 @@ fi
 start_main; sleep 5
 adb shell input swipe 900 1300 250 1310 3000 &
 sleep 1.8; adb exec-out screencap -p > shots/7a-swipe-tengah.png
-wait; shot 7-swipe-ke-folders 2
-adb shell input swipe 150 1300 900 1290 400
+wait; sleep 1
+adb shell input swipe 950 1300 100 1310 250
+shot 7-swipe-ke-folders 2
+adb shell input swipe 950 1300 100 1310 250
+shot 7b-swipe-ke-playlists 2
+adb shell input swipe 100 1300 950 1290 250
+adb shell input swipe 100 1300 950 1290 250
 shot 8-swipe-balik-ke-videos 2
 
 # Pemutar
