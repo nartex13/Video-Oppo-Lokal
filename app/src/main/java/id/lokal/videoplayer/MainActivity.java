@@ -12,10 +12,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.format.Formatter;
-import android.view.GestureDetector;
 import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
@@ -319,24 +319,52 @@ public class MainActivity extends Activity {
         ((TextView) findViewById(R.id.meLastTitle)).setText(Store.lastTitle(this));
     }
 
-    /** Geser kiri/kanan di daftar untuk pindah tab. Scroll atas-bawah tetap normal. */
+    /**
+     * Geser kiri/kanan di daftar untuk pindah tab. Scroll atas-bawah tetap normal.
+     * Begitu gerakan terdeteksi menyamping, ketukan ke item dibatalkan supaya video tidak ikut terbuka.
+     */
     private void setupSwipe() {
         final float density = getResources().getDisplayMetrics().density;
-        GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-            @Override
-            public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                if (e1 == null || me || videoAdapter.selectMode) return false;
-                float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
-                if (Math.abs(dx) < 80 * density || Math.abs(dx) < Math.abs(dy) * 1.5f) return false;
-                int next = tab + (dx < 0 ? 1 : -1);
-                if (next < TAB_VIDEOS || next > TAB_PLAYLISTS) return false;
-                switchTabAnimated(next);
-                return true;
-            }
-        });
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final float[] down = new float[2];
+        final boolean[] horizontal = {false};
         View.OnTouchListener tl = (v, ev) -> {
-            gd.onTouchEvent(ev);
-            return false; // jangan "makan" sentuhan: klik & scroll daftar tetap jalan
+            if (me || videoAdapter.selectMode) return false;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = ev.getX();
+                    down[1] = ev.getY();
+                    horizontal[0] = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (!horizontal[0]) {
+                        float dx = ev.getX() - down[0], dy = ev.getY() - down[1];
+                        if (Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            horizontal[0] = true;
+                            MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            v.onTouchEvent(cancel); // batalkan klik & efek tekan pada item
+                            cancel.recycle();
+                        }
+                    }
+                    return horizontal[0];
+                case MotionEvent.ACTION_UP:
+                    if (horizontal[0]) {
+                        horizontal[0] = false;
+                        float dx = ev.getX() - down[0];
+                        if (Math.abs(dx) > 60 * density) {
+                            int next = tab + (dx < 0 ? 1 : -1);
+                            if (next >= TAB_VIDEOS && next <= TAB_PLAYLISTS) switchTabAnimated(next);
+                        }
+                        return true;
+                    }
+                    return false;
+                case MotionEvent.ACTION_CANCEL:
+                    horizontal[0] = false;
+                    return false;
+                default:
+                    return horizontal[0];
+            }
         };
         list.setOnTouchListener(tl);
         empty.setOnTouchListener(tl);

@@ -59,6 +59,8 @@ fi
 start_main; sleep 5
 adb shell input swipe 900 1300 150 1320 150
 shot 7-swipe-ke-folders 2
+adb shell input swipe 150 1300 900 1290 150
+shot 8-swipe-balik-ke-videos 2
 
 # Pemutar
 adb shell am force-stop $PKG
