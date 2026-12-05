@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'id.lokal.videoplayer'
+    compileSdk 34
+
+    defaultConfig {
+        // Package baru, tidak bentrok dengan com.coloros.video
+        applicationId 'id.lokal.videoplayer'
+        minSdk 30
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Pakai debug key supaya bisa langsung di-install (sideload).
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// Sengaja TANPA dependency apa pun: tidak ada iklan, analytics, atau library online.
+dependencies {
+}
