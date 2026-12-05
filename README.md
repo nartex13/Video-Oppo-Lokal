@@ -1,10 +1,10 @@
-# Video Lokal
+# Videos (Video Lokal)
 
 Pemutar video offline yang ringan. Pengganti `com.coloros.video` (72 MB).
 
 - Package: `id.lokal.videoplayer` (tidak bentrok dengan aplikasi bawaan)
 - Tidak ada izin INTERNET, jadi tidak bisa online, tidak ada iklan, tidak bisa update sendiri
-- Tidak memakai library apa pun, perkiraan ukuran APK di bawah 200 KB
+- Mesin pemutar LibVLC (codec lengkap: MKV, AVI, WMV, FLV, RMVB, TS, DTS, AC3, subtitle). Ukuran APK sekitar 10–15 MB, khusus HP 64-bit
 - Android 11 ke atas
 
 ## Fitur

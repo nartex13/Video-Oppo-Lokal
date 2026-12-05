@@ -4,11 +4,11 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <VideoView
+    <org.videolan.libvlc.util.VLCVideoLayout
         android:id="@+id/video"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="center" />
+        android:fitsSystemWindows="false" />
 
     <!-- Lapisan penangkap gestur (tap, double tap, geser) -->
     <View
@@ -73,6 +73,19 @@
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
                 android:text="1x"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tracks"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="CC"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />

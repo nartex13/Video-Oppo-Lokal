@@ -4,24 +4,36 @@ plugins {
 
 android {
     namespace 'id.lokal.videoplayer'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         // Package baru, tidak bentrok dengan com.coloros.video
         applicationId 'id.lokal.videoplayer'
         minSdk 30
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '2.0'
+
+        // Hanya untuk HP 64-bit (semua HP Oppo/Realme modern). Memangkas ukuran APK.
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Pakai debug key supaya bisa langsung di-install (sideload).
             signingConfig signingConfigs.debug
+        }
+    }
+
+    // Library native dikompres di dalam APK supaya file APK lebih kecil.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
 
@@ -36,6 +48,8 @@ android {
     }
 }
 
-// Sengaja TANPA dependency apa pun: tidak ada iklan, analytics, atau library online.
 dependencies {
+    // LibVLC = mesin pemutar VLC. Codec sendiri (FFmpeg di dalamnya),
+    // jadi bisa memutar hampir semua format: MKV, AVI, WMV, FLV, RMVB, TS, DTS, AC3, dll.
+    implementation 'org.videolan.android:libvlc-all:3.6.5'
 }

@@ -1,17 +1,18 @@
 package id.lokal.videoplayer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.GestureDetector;
@@ -24,36 +25,46 @@ import android.widget.ImageButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.VideoView;
+
+import org.videolan.libvlc.LibVLC;
+import org.videolan.libvlc.Media;
+import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.interfaces.IMedia;
+import org.videolan.libvlc.util.VLCVideoLayout;
 
 import java.text.DecimalFormat;
+import java.util.ArrayList;
 
 /**
- * Pemutar video. Memakai VideoView bawaan Android (decoder hardware HP),
- * jadi tidak perlu library tambahan.
+ * Pemutar video memakai LibVLC (mesin VLC).
+ * Codec dibawa sendiri, jadi tidak tergantung decoder HP.
  */
 public class PlayerActivity extends Activity {
     private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
 
-    private VideoView video;
+    private VLCVideoLayout videoLayout;
     private View controls, gestureLayer;
     private TextView title, cur, total, speedBtn, info;
     private SeekBar seek;
     private ImageButton playBtn, prevBtn, nextBtn;
 
+    private LibVLC vlc;
     private MediaPlayer mp;
+    private ParcelFileDescriptor pfd;
+
     private Uri[] uris;
     private Uri current;
     private int index;
     private float speed = 1f;
-    private boolean dragging, userPaused, orientationManual, needSeek;
-    private int pausePos;
+    private boolean dragging, userPaused, orientationManual, orientationSet;
+    private long pendingSeek = -1;
 
     private AudioManager am;
     private GestureDetector gd;
     private int scrollMode; // 0=belum, 1=kecerahan, 2=volume, 3=geser waktu
     private float startBright;
-    private int startVol, startPos, seekTarget = -1;
+    private int startVol;
+    private long startPos, seekTarget = -1;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable hideCtl = () -> setControls(false);
@@ -72,7 +83,7 @@ public class PlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_player);
 
-        video = findViewById(R.id.video);
+        videoLayout = findViewById(R.id.video);
         controls = findViewById(R.id.controls);
         gestureLayer = findViewById(R.id.gesture);
         title = findViewById(R.id.title);
@@ -101,40 +112,22 @@ public class PlayerActivity extends Activity {
             return;
         }
 
-        video.setOnPreparedListener(m -> {
-            mp = m;
-            applySpeed();
-            int w = m.getVideoWidth(), hh = m.getVideoHeight();
-            if (!orientationManual && w > 0 && hh > 0) {
-                setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-            }
-            seek.setMax(Math.max(0, video.getDuration()));
-            total.setText(MediaRepo.time(video.getDuration()));
-            if (!userPaused) video.start();
-            updatePlayIcon();
-            setControls(true);
-        });
-        video.setOnCompletionListener(m -> {
-            if (current != null) Store.setPosition(this, current.toString(), 0);
-            if (index < uris.length - 1) open(index + 1, false);
-            else finish();
-        });
-        video.setOnErrorListener((m, what, extra) -> {
-            Toast.makeText(this, "Video tidak bisa diputar (format tidak didukung HP ini)",
-                    Toast.LENGTH_LONG).show();
-            if (index < uris.length - 1) open(index + 1, false);
-            else finish();
-            return true;
-        });
+        ArrayList<String> opts = new ArrayList<>();
+        opts.add("--no-stats");
+        opts.add("--audio-time-stretch"); // kecepatan diubah tanpa suara jadi cempreng
+        opts.add("--subsdec-encoding=Windows-1252");
+        vlc = new LibVLC(this, opts);
+        mp = new MediaPlayer(vlc);
+        mp.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT);
+        mp.setEventListener(this::onVlcEvent);
 
         findViewById(R.id.back).setOnClickListener(v -> finish());
         playBtn.setOnClickListener(v -> togglePlay());
         prevBtn.setOnClickListener(v -> {
-            if (index > 0) open(index - 1, true);
+            if (index > 0) open(index - 1);
         });
         nextBtn.setOnClickListener(v -> {
-            if (index < uris.length - 1) open(index + 1, true);
+            if (index < uris.length - 1) open(index + 1);
         });
         findViewById(R.id.rew).setOnClickListener(v -> seekBy(-10000));
         findViewById(R.id.fwd).setOnClickListener(v -> seekBy(10000));
@@ -149,11 +142,12 @@ public class PlayerActivity extends Activity {
             int i = 0;
             for (int k = 0; k < SPEEDS.length; k++) if (SPEEDS[k] == speed) i = k;
             speed = SPEEDS[(i + 1) % SPEEDS.length];
-            applySpeed();
+            mp.setRate(speed);
             speedBtn.setText(new DecimalFormat("0.##").format(speed) + "x");
             showInfo("Kecepatan " + speedBtn.getText());
             setControls(true);
         });
+        findViewById(R.id.tracks).setOnClickListener(v -> showTracks());
 
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -169,40 +163,151 @@ public class PlayerActivity extends Activity {
 
             @Override
             public void onStopTrackingTouch(SeekBar s) {
-                video.seekTo(s.getProgress());
+                mp.setTime(s.getProgress());
                 dragging = false;
                 setControls(true);
             }
         });
 
         setupGestures();
-        open(index, false);
+        open(index);
     }
 
-    private void open(int i, boolean manual) {
+    // ---------- buka video ----------
+    private void open(int i) {
         saveCurrentPos();
         index = i;
         current = uris[i];
         String name = nameOf(current);
         title.setText(name);
         userPaused = false;
-        video.setVideoURI(current);
-        long p = Store.position(this, current.toString());
-        if (p > 3000) {
-            video.seekTo((int) p);
-            showInfo("Lanjut dari " + MediaRepo.time(p));
+        orientationSet = false;
+
+        ParcelFileDescriptor old = pfd;
+        try {
+            pfd = getContentResolver().openFileDescriptor(current, "r");
+        } catch (Exception e) {
+            pfd = null;
         }
+        if (pfd == null) {
+            Toast.makeText(this, "File tidak bisa dibuka", Toast.LENGTH_LONG).show();
+            closeQuietly(old);
+            finish();
+            return;
+        }
+        Media media = new Media(vlc, pfd.getFileDescriptor());
+        media.setHWDecoderEnabled(true, false); // pakai hardware kalau bisa, otomatis software kalau tidak
+        mp.setMedia(media);
+        media.release();
+        closeQuietly(old);
+
+        long p = Store.position(this, current.toString());
+        pendingSeek = p > 3000 ? p : -1;
+        mp.setRate(speed);
+        mp.play();
+
         Store.setLast(this, current, name);
         prevBtn.setAlpha(index > 0 ? 1f : 0.3f);
         nextBtn.setAlpha(index < uris.length - 1 ? 1f : 0.3f);
+        updatePlayIcon();
+        setControls(true);
+    }
+
+    private void onVlcEvent(MediaPlayer.Event e) {
+        switch (e.type) {
+            case MediaPlayer.Event.Playing:
+                if (pendingSeek > 0) {
+                    long ps = pendingSeek;
+                    pendingSeek = -1;
+                    mp.setTime(ps);
+                    showInfo("Lanjut dari " + MediaRepo.time(ps));
+                }
+                updatePlayIcon();
+                setControls(controls.getVisibility() == View.VISIBLE);
+                break;
+            case MediaPlayer.Event.Paused:
+            case MediaPlayer.Event.Stopped:
+                updatePlayIcon();
+                break;
+            case MediaPlayer.Event.LengthChanged:
+                total.setText(MediaRepo.time(mp.getLength()));
+                break;
+            case MediaPlayer.Event.Vout:
+                if (e.getVoutCount() > 0) autoOrientation();
+                break;
+            case MediaPlayer.Event.EndReached:
+                if (current != null) Store.setPosition(this, current.toString(), 0);
+                h.post(() -> {
+                    if (index < uris.length - 1) open(index + 1);
+                    else finish();
+                });
+                break;
+            case MediaPlayer.Event.EncounteredError:
+                Toast.makeText(this, "Video ini rusak atau tidak bisa dibaca", Toast.LENGTH_LONG).show();
+                h.post(() -> {
+                    if (index < uris.length - 1) open(index + 1);
+                    else finish();
+                });
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void autoOrientation() {
+        if (orientationManual || orientationSet) return;
+        try {
+            IMedia.VideoTrack vt = mp.getCurrentVideoTrack();
+            if (vt == null || vt.width <= 0 || vt.height <= 0) return;
+            int w = vt.width, hh = vt.height;
+            if (vt.orientation == IMedia.VideoTrack.Orientation.LeftBottom
+                    || vt.orientation == IMedia.VideoTrack.Orientation.RightTop) {
+                int t = w;
+                w = hh;
+                hh = t;
+            }
+            orientationSet = true;
+            setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Pilih audio (mis. bahasa lain) dan subtitle bawaan video (MKV dll). */
+    private void showTracks() {
+        MediaPlayer.TrackDescription[] audio = mp.getAudioTracks();
+        MediaPlayer.TrackDescription[] spu = mp.getSpuTracks();
+        ArrayList<String> labels = new ArrayList<>();
+        ArrayList<int[]> actions = new ArrayList<>(); // {jenis(0=audio,1=sub), id}
+        int curA = mp.getAudioTrack(), curS = mp.getSpuTrack();
+        if (audio != null) for (MediaPlayer.TrackDescription t : audio) {
+            labels.add((t.id == curA ? "✓  " : "     ") + "Audio: " + t.name);
+            actions.add(new int[]{0, t.id});
+        }
+        if (spu != null) for (MediaPlayer.TrackDescription t : spu) {
+            labels.add((t.id == curS ? "✓  " : "     ") + "Subtitle: " + t.name);
+            actions.add(new int[]{1, t.id});
+        }
+        if (labels.isEmpty()) {
+            showInfo("Tidak ada pilihan audio/subtitle");
+            return;
+        }
+        new AlertDialog.Builder(this, VideoActions.DIALOG_THEME)
+                .setTitle("Audio & Subtitle")
+                .setItems(labels.toArray(new String[0]), (d, w) -> {
+                    int[] a = actions.get(w);
+                    if (a[0] == 0) mp.setAudioTrack(a[1]);
+                    else mp.setSpuTrack(a[1]);
+                })
+                .show();
     }
 
     private void saveCurrentPos() {
-        if (current == null) return;
-        int d = video.getDuration();
-        int p = video.getCurrentPosition();
+        if (current == null || mp == null) return;
+        long d = mp.getLength();
+        long p = mp.getTime();
         if (d <= 0) return;
-        if (p > d - 5000) p = 0; // sudah hampir selesai: mulai dari awal lagi nanti
+        if (p > d - 5000) p = 0; // hampir selesai: nanti mulai dari awal
         Store.setPosition(this, current.toString(), p);
     }
 
@@ -220,11 +325,11 @@ public class PlayerActivity extends Activity {
     }
 
     private void togglePlay() {
-        if (video.isPlaying()) {
-            video.pause();
+        if (mp.isPlaying()) {
+            mp.pause();
             userPaused = true;
         } else {
-            video.start();
+            mp.play();
             userPaused = false;
         }
         updatePlayIcon();
@@ -232,35 +337,25 @@ public class PlayerActivity extends Activity {
     }
 
     private void updatePlayIcon() {
-        boolean playing = video.isPlaying() || !userPaused;
+        boolean playing = mp.isPlaying() || !userPaused;
         playBtn.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
     }
 
-    private void applySpeed() {
-        if (mp == null) return;
-        try {
-            boolean playing = video.isPlaying();
-            mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(speed));
-            if (!playing) mp.pause();
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void seekBy(int delta) {
-        int d = video.getDuration();
+    private void seekBy(long delta) {
+        long d = mp.getLength();
         if (d <= 0) return;
-        int t = Math.max(0, Math.min(d, video.getCurrentPosition() + delta));
-        video.seekTo(t);
+        long t = Math.max(0, Math.min(d, mp.getTime() + delta));
+        mp.setTime(t);
         showInfo((delta > 0 ? "+" : "−") + Math.abs(delta / 1000) + " detik");
         setControls(true);
     }
 
     private void updateProgress() {
-        int d = video.getDuration();
+        long d = mp.getLength();
         if (!dragging && d > 0) {
-            seek.setMax(d);
-            int p = video.getCurrentPosition();
-            seek.setProgress(p);
+            seek.setMax((int) d);
+            long p = mp.getTime();
+            seek.setProgress((int) p);
             cur.setText(MediaRepo.time(p));
             total.setText(MediaRepo.time(d));
         }
@@ -301,7 +396,7 @@ public class PlayerActivity extends Activity {
                 seekTarget = -1;
                 startBright = currentBrightness();
                 startVol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                startPos = video.getCurrentPosition();
+                startPos = mp.getTime();
                 return true;
             }
 
@@ -340,9 +435,9 @@ public class PlayerActivity extends Activity {
                     am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0);
                     showInfo("Volume " + (max == 0 ? 0 : v * 100 / max) + "%");
                 } else {
-                    int d = video.getDuration();
+                    long d = mp.getLength();
                     if (d > 0) {
-                        int delta = (int) (totalDx / Math.max(1, gestureLayer.getWidth()) * 90000);
+                        long delta = (long) (totalDx / Math.max(1, gestureLayer.getWidth()) * 90000);
                         seekTarget = Math.max(0, Math.min(d, startPos + delta));
                         showInfo(MediaRepo.time(seekTarget) + " / " + MediaRepo.time(d));
                     }
@@ -354,7 +449,7 @@ public class PlayerActivity extends Activity {
             gd.onTouchEvent(ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                 if (scrollMode == 3 && seekTarget >= 0) {
-                    video.seekTo(seekTarget);
+                    mp.setTime(seekTarget);
                     seekTarget = -1;
                 }
                 v.performClick();
@@ -372,31 +467,42 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private static void closeQuietly(ParcelFileDescriptor p) {
+        if (p == null) return;
+        try {
+            p.close();
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------- siklus hidup ----------
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (mp != null) mp.attachViews(videoLayout, null, true, false);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         hideSystemUi();
-        if (needSeek) {
-            video.seekTo(pausePos);
-            needSeek = false;
-        }
-        if (!userPaused) video.start();
+        if (mp != null && !userPaused && !mp.isPlaying()) mp.play();
         h.post(tick);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        saveCurrentPos();
-        pausePos = video.getCurrentPosition();
-        video.pause();
         h.removeCallbacks(tick);
+        if (mp == null) return;
+        saveCurrentPos();
+        if (mp.isPlaying()) mp.pause();
     }
 
     @Override
     protected void onStop() {
         super.onStop();
-        needSeek = true; // surface video dilepas saat app di belakang
+        if (mp != null) mp.detachViews();
     }
 
     @Override
@@ -409,6 +515,17 @@ public class PlayerActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         h.removeCallbacksAndMessages(null);
-        if (video != null) video.stopPlayback();
+        if (mp != null) {
+            mp.setEventListener(null);
+            mp.stop();
+            mp.release();
+            mp = null;
+        }
+        if (vlc != null) {
+            vlc.release();
+            vlc = null;
+        }
+        closeQuietly(pfd);
+        pfd = null;
     }
 }
