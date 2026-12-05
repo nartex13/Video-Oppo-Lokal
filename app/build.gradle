@@ -11,8 +11,8 @@ android {
         applicationId 'id.lokal.videoplayer'
         minSdk 30
         targetSdk 34
-        versionCode 3
-        versionName '2.2'
+        versionCode 4
+        versionName '2.3'
 
         // Hanya untuk HP 64-bit (semua HP Oppo/Realme modern). Memangkas ukuran APK.
         ndk {
@@ -53,4 +53,6 @@ dependencies {
     // LibVLC = mesin pemutar VLC. Codec sendiri (FFmpeg di dalamnya),
     // jadi bisa memutar hampir semua format: MKV, AVI, WMV, FLV, RMVB, TS, DTS, AC3, dll.
     implementation 'org.videolan.android:libvlc-all:3.6.5'
+    // Halaman yang bisa digeser mengikuti jari (komponen resmi AndroidX, kecil)
+    implementation 'androidx.viewpager:viewpager:1.0.0'
 }

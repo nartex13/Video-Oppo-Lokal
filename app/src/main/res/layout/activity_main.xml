@@ -49,36 +49,41 @@
             android:src="@drawable/ic_more" />
     </LinearLayout>
 
-    <!-- Tab: Videos / Folders / Playlists -->
-    <LinearLayout
+    <!-- Tab: Videos / Folders / Playlists. Garis bawah (indicator) bergeser mengikuti jari -->
+    <FrameLayout
         android:id="@+id/tabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
-        android:gravity="center_horizontal"
-        android:orientation="horizontal">
+        android:layout_marginTop="18dp">
 
         <LinearLayout
-            android:id="@+id/tabVideos"
-            style="@style/TabItem">
-            <TextView android:id="@+id/tabVideosText" style="@style/TabText" android:text="Videos" />
-            <View android:id="@+id/tabVideosLine" style="@style/TabLine" />
+            android:id="@+id/tabRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="horizontal"
+            android:paddingBottom="3dp">
+
+            <LinearLayout android:id="@+id/tabVideos" style="@style/TabItem">
+                <TextView android:id="@+id/tabVideosText" style="@style/TabText" android:text="Videos" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/tabFolders" style="@style/TabItem">
+                <TextView android:id="@+id/tabFoldersText" style="@style/TabText" android:text="Folders" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/tabPlaylists" style="@style/TabItem">
+                <TextView android:id="@+id/tabPlaylistsText" style="@style/TabText" android:text="Playlists" />
+            </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/tabFolders"
-            style="@style/TabItem">
-            <TextView android:id="@+id/tabFoldersText" style="@style/TabText" android:text="Folders" />
-            <View android:id="@+id/tabFoldersLine" style="@style/TabLine" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/tabPlaylists"
-            style="@style/TabItem">
-            <TextView android:id="@+id/tabPlaylistsText" style="@style/TabText" android:text="Playlists" />
-            <View android:id="@+id/tabPlaylistsLine" style="@style/TabLine" />
-        </LinearLayout>
-    </LinearLayout>
+        <View
+            android:id="@+id/tabIndicator"
+            android:layout_width="0dp"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom|start"
+            android:background="#FFFFFF" />
+    </FrameLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -86,24 +91,11 @@
         android:layout_marginTop="8dp"
         android:layout_weight="1">
 
-        <ListView
-            android:id="@+id/list"
+        <!-- 3 halaman (Videos/Folders/Playlists) yang bisa digeser mengikuti jari -->
+        <id.lokal.videoplayer.LockableViewPager
+            android:id="@+id/pager"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:divider="@null"
-            android:paddingBottom="8dp"
-            android:scrollbarStyle="outsideOverlay" />
-
-        <TextView
-            android:id="@+id/empty"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="32dp"
-            android:textColor="#8A8A8A"
-            android:textSize="15sp"
-            android:visibility="gone" />
+            android:layout_height="match_parent" />
 
         <ProgressBar
             android:id="@+id/loading"

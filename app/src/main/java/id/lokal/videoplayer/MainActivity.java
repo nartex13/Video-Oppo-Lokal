@@ -1,6 +1,7 @@
 package id.lokal.videoplayer;
 
 import android.Manifest;
+import android.animation.ArgbEvaluator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -12,15 +13,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.format.Formatter;
+import android.view.LayoutInflater;
 import android.view.Menu;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+
+import androidx.viewpager.widget.PagerAdapter;
+import androidx.viewpager.widget.ViewPager;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,12 +39,16 @@ public class MainActivity extends Activity {
     private static final int TAB_VIDEOS = 0, TAB_FOLDERS = 1, TAB_PLAYLISTS = 2;
     private static final int WHITE = 0xFFFFFFFF, GREY = 0xFF8A8A8A;
 
-    private ListView list;
-    private TextView empty, title;
+    private LockableViewPager pager;
+    private final View[] pages = new View[3];
+    private final ListView[] lists = new ListView[3];
+    private final TextView[] empties = new TextView[3];
+    private View tabIndicator;
+    private final ArgbEvaluator argb = new ArgbEvaluator();
+    private TextView title;
     private View mePane, tabsBar, bottomNav, selectBar, loading;
     private ImageButton btnEdit, btnMore;
     private final TextView[] tabText = new TextView[3];
-    private final View[] tabLine = new View[3];
     private ImageView navLocalIcon, navMeIcon;
     private TextView navLocalText, navMeText;
 
@@ -52,7 +60,7 @@ public class MainActivity extends Activity {
     private List<String> playlists = new ArrayList<>();
 
     private VideoAdapter videoAdapter;
-    private RowAdapter rowAdapter;
+    private RowAdapter folderAdapter, playlistAdapter;
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -67,8 +75,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
 
-        list = findViewById(R.id.list);
-        empty = findViewById(R.id.empty);
+        pager = findViewById(R.id.pager);
+        tabIndicator = findViewById(R.id.tabIndicator);
         title = findViewById(R.id.title);
         mePane = findViewById(R.id.mePane);
         tabsBar = findViewById(R.id.tabs);
@@ -84,19 +92,17 @@ public class MainActivity extends Activity {
 
         int[] tabIds = {R.id.tabVideos, R.id.tabFolders, R.id.tabPlaylists};
         int[] textIds = {R.id.tabVideosText, R.id.tabFoldersText, R.id.tabPlaylistsText};
-        int[] lineIds = {R.id.tabVideosLine, R.id.tabFoldersLine, R.id.tabPlaylistsLine};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             tabText[i] = findViewById(textIds[i]);
-            tabLine[i] = findViewById(lineIds[i]);
-            findViewById(tabIds[i]).setOnClickListener(v -> {
-                if (idx != tab) switchTabAnimated(idx);
-            });
+            findViewById(tabIds[i]).setOnClickListener(v -> pager.setCurrentItem(idx, true));
         }
 
         ThumbLoader thumbs = new ThumbLoader(this);
         videoAdapter = new VideoAdapter(this, thumbs);
-        rowAdapter = new RowAdapter(this);
+        folderAdapter = new RowAdapter(this);
+        playlistAdapter = new RowAdapter(this);
+        setupPager();
 
         findViewById(R.id.navLocal).setOnClickListener(v -> showMe(false));
         findViewById(R.id.navMe).setOnClickListener(v -> showMe(true));
@@ -105,16 +111,6 @@ public class MainActivity extends Activity {
             else enterSelect();
         });
         btnMore.setOnClickListener(this::showMoreMenu);
-        empty.setOnClickListener(v -> {
-            if (!hasPermission()) askPermission();
-        });
-
-        list.setOnItemClickListener((p, v, pos, id) -> onItemClick(pos));
-        setupSwipe();
-        list.setOnItemLongClickListener((p, v, pos, id) -> {
-            onItemLongClick(pos);
-            return true;
-        });
 
         findViewById(R.id.selAll).setOnClickListener(v -> {
             if (videoAdapter.selected.size() == all.size()) videoAdapter.selected.clear();
@@ -156,6 +152,7 @@ public class MainActivity extends Activity {
         // Buka tab tertentu lewat intent (dipakai juga untuk screenshot otomatis)
         tab = Math.max(0, Math.min(2, getIntent().getIntExtra("tab", TAB_VIDEOS)));
         me = getIntent().getBooleanExtra("me", false);
+        pager.setCurrentItem(tab, false);
 
         if (!hasPermission()) askPermission();
         applyUi();
@@ -234,7 +231,8 @@ public class MainActivity extends Activity {
     // ---------- tampilan ----------
     private void applyUi() {
         tabsBar.setVisibility(me || videoAdapter.selectMode ? View.GONE : View.VISIBLE);
-        list.setVisibility(me ? View.GONE : View.VISIBLE);
+        pager.setVisibility(me ? View.GONE : View.VISIBLE);
+        pager.setSwipeEnabled(!videoAdapter.selectMode);
         mePane.setVisibility(me ? View.VISIBLE : View.GONE);
         btnEdit.setVisibility(me ? View.GONE : View.VISIBLE);
         btnMore.setVisibility(me || videoAdapter.selectMode ? View.GONE : View.VISIBLE);
@@ -248,13 +246,9 @@ public class MainActivity extends Activity {
         navLocalText.setTextColor(me ? GREY : WHITE);
         navMeText.setTextColor(me ? WHITE : GREY);
 
-        for (int i = 0; i < 3; i++) {
-            tabText[i].setTextColor(i == tab ? WHITE : GREY);
-            tabLine[i].setVisibility(i == tab ? View.VISIBLE : View.INVISIBLE);
-        }
+        updateTabs(tab, 0f);
         updateHeader();
         if (me) {
-            empty.setVisibility(View.GONE);
             refreshMe();
         } else {
             refreshList();
@@ -271,40 +265,112 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Isi ketiga halaman sekaligus, supaya halaman di sebelah sudah siap saat digeser. */
     private void refreshList() {
         if (!hasPermission()) {
-            list.setAdapter(null);
-            empty.setText("Izin akses video dibutuhkan.\nKetuk di sini untuk memberi izin.");
-            empty.setVisibility(View.VISIBLE);
+            for (int i = 0; i < 3; i++) {
+                lists[i].setVisibility(View.GONE);
+                empties[i].setText("Izin akses video dibutuhkan.\nKetuk di sini untuk memberi izin.");
+                empties[i].setVisibility(View.VISIBLE);
+            }
             return;
         }
-        if (tab == TAB_VIDEOS) {
-            if (list.getAdapter() != videoAdapter) list.setAdapter(videoAdapter);
-            videoAdapter.setItems(all);
-            empty.setText("Belum ada video");
-            empty.setVisibility(all.isEmpty() && loading.getVisibility() != View.VISIBLE
-                    ? View.VISIBLE : View.GONE);
-        } else {
-            List<RowAdapter.Row> rows = new ArrayList<>();
-            if (tab == TAB_FOLDERS) {
-                for (Folder f : folders) {
-                    rows.add(new RowAdapter.Row(R.drawable.ic_folder, f.name,
-                            f.items.size() + " video  ·  " + Formatter.formatShortFileSize(this, f.size), f.id));
-                }
-                empty.setText("Belum ada folder video");
-                empty.setVisibility(rows.isEmpty() && loading.getVisibility() != View.VISIBLE
-                        ? View.VISIBLE : View.GONE);
-            } else {
-                rows.add(new RowAdapter.Row(R.drawable.ic_add, "Buat playlist baru", null, null));
-                for (String n : playlists) {
-                    rows.add(new RowAdapter.Row(R.drawable.ic_playlist, n,
-                            Store.playlist(this, n).size() + " video", n));
-                }
-                empty.setVisibility(View.GONE);
-            }
-            if (list.getAdapter() != rowAdapter) list.setAdapter(rowAdapter);
-            rowAdapter.setRows(rows);
+        boolean loadingNow = loading.getVisibility() == View.VISIBLE;
+        for (ListView l : lists) l.setVisibility(View.VISIBLE);
+
+        videoAdapter.setItems(all);
+        empties[TAB_VIDEOS].setText("Belum ada video");
+        empties[TAB_VIDEOS].setVisibility(all.isEmpty() && !loadingNow ? View.VISIBLE : View.GONE);
+
+        List<RowAdapter.Row> rows = new ArrayList<>();
+        for (Folder f : folders) {
+            rows.add(new RowAdapter.Row(R.drawable.ic_folder, f.name,
+                    f.items.size() + " video  ·  " + Formatter.formatShortFileSize(this, f.size), f.id));
         }
+        folderAdapter.setRows(rows);
+        empties[TAB_FOLDERS].setText("Belum ada folder video");
+        empties[TAB_FOLDERS].setVisibility(rows.isEmpty() && !loadingNow ? View.VISIBLE : View.GONE);
+
+        List<RowAdapter.Row> pl = new ArrayList<>();
+        pl.add(new RowAdapter.Row(R.drawable.ic_add, "Buat playlist baru", null, null));
+        for (String n : playlists) {
+            pl.add(new RowAdapter.Row(R.drawable.ic_playlist, n, Store.playlist(this, n).size() + " video", n));
+        }
+        playlistAdapter.setRows(pl);
+        empties[TAB_PLAYLISTS].setVisibility(View.GONE);
+    }
+
+    // ---------- halaman geser ----------
+    private void setupPager() {
+        LayoutInflater inf = LayoutInflater.from(this);
+        android.widget.BaseAdapter[] adapters = {videoAdapter, folderAdapter, playlistAdapter};
+        for (int i = 0; i < 3; i++) {
+            final int page = i;
+            pages[i] = inf.inflate(R.layout.page_list, pager, false);
+            lists[i] = pages[i].findViewById(R.id.list);
+            empties[i] = pages[i].findViewById(R.id.empty);
+            lists[i].setAdapter(adapters[i]);
+            lists[i].setOnItemClickListener((p, v, pos, id) -> onItemClick(page, pos));
+            lists[i].setOnItemLongClickListener((p, v, pos, id) -> {
+                onItemLongClick(page, pos);
+                return true;
+            });
+            empties[i].setOnClickListener(v -> {
+                if (!hasPermission()) askPermission();
+            });
+        }
+        pager.setOffscreenPageLimit(2);
+        pager.setAdapter(new PagerAdapter() {
+            @Override
+            public int getCount() { return 3; }
+
+            @Override
+            public boolean isViewFromObject(View view, Object object) { return view == object; }
+
+            @Override
+            public Object instantiateItem(ViewGroup container, int position) {
+                container.addView(pages[position]);
+                return pages[position];
+            }
+
+            @Override
+            public void destroyItem(ViewGroup container, int position, Object object) {
+                container.removeView((View) object);
+            }
+        });
+        pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageScrolled(int position, float offset, int px) {
+                updateTabs(position, offset);
+            }
+
+            @Override
+            public void onPageSelected(int position) {
+                tab = position;
+            }
+        });
+        // Posisi garis bawah baru bisa dihitung setelah tab selesai diukur
+        findViewById(R.id.tabRow).addOnLayoutChangeListener(
+                (v, l, t, r, btm, ol, ot, or, ob) -> updateTabs(pager.getCurrentItem(), 0f));
+    }
+
+    /** Garis bawah & warna teks tab bergeser halus mengikuti jari. */
+    private void updateTabs(int position, float offset) {
+        int next = Math.min(position + 1, 2);
+        for (int i = 0; i < 3; i++) {
+            float f = i == position ? 1f - offset : (i == next && next != position ? offset : 0f);
+            tabText[i].setTextColor((int) argb.evaluate(f, GREY, WHITE));
+        }
+        View a = (View) tabText[position].getParent(), b = (View) tabText[next].getParent();
+        if (a.getWidth() == 0) return;
+        float x = a.getLeft() + (b.getLeft() - a.getLeft()) * offset;
+        int w = Math.round(a.getWidth() + (b.getWidth() - a.getWidth()) * offset);
+        ViewGroup.LayoutParams lp = tabIndicator.getLayoutParams();
+        if (lp.width != w) {
+            lp.width = w;
+            tabIndicator.setLayoutParams(lp);
+        }
+        tabIndicator.setTranslationX(x);
     }
 
     private void refreshMe() {
@@ -319,72 +385,10 @@ public class MainActivity extends Activity {
         ((TextView) findViewById(R.id.meLastTitle)).setText(Store.lastTitle(this));
     }
 
-    /**
-     * Geser kiri/kanan di daftar untuk pindah tab. Scroll atas-bawah tetap normal.
-     * Begitu gerakan terdeteksi menyamping, ketukan ke item dibatalkan supaya video tidak ikut terbuka.
-     */
-    private void setupSwipe() {
-        final float density = getResources().getDisplayMetrics().density;
-        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        final float[] down = new float[2];
-        final boolean[] horizontal = {false};
-        View.OnTouchListener tl = (v, ev) -> {
-            if (me || videoAdapter.selectMode) return false;
-            switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down[0] = ev.getX();
-                    down[1] = ev.getY();
-                    horizontal[0] = false;
-                    return false;
-                case MotionEvent.ACTION_MOVE:
-                    if (!horizontal[0]) {
-                        float dx = ev.getX() - down[0], dy = ev.getY() - down[1];
-                        if (Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                            horizontal[0] = true;
-                            MotionEvent cancel = MotionEvent.obtain(ev);
-                            cancel.setAction(MotionEvent.ACTION_CANCEL);
-                            v.onTouchEvent(cancel); // batalkan klik & efek tekan pada item
-                            cancel.recycle();
-                        }
-                    }
-                    return horizontal[0];
-                case MotionEvent.ACTION_UP:
-                    if (horizontal[0]) {
-                        horizontal[0] = false;
-                        float dx = ev.getX() - down[0];
-                        if (Math.abs(dx) > 60 * density) {
-                            int next = tab + (dx < 0 ? 1 : -1);
-                            if (next >= TAB_VIDEOS && next <= TAB_PLAYLISTS) switchTabAnimated(next);
-                        }
-                        return true;
-                    }
-                    return false;
-                case MotionEvent.ACTION_CANCEL:
-                    horizontal[0] = false;
-                    return false;
-                default:
-                    return horizontal[0];
-            }
-        };
-        list.setOnTouchListener(tl);
-        empty.setOnTouchListener(tl);
-    }
-
-    private void switchTabAnimated(int next) {
-        boolean forward = next > tab;
-        selectTab(next);
-        float w = list.getWidth() > 0 ? list.getWidth() : getResources().getDisplayMetrics().widthPixels;
-        for (View v : new View[]{list, empty}) {
-            v.animate().cancel();
-            v.setTranslationX(forward ? w * 0.25f : -w * 0.25f);
-            v.setAlpha(0f);
-            v.animate().translationX(0f).alpha(1f).setDuration(180).start();
-        }
-    }
-
     private void selectTab(int i) {
         if (videoAdapter.selectMode && i != TAB_VIDEOS) exitSelect();
         tab = i;
+        pager.setCurrentItem(i, true);
         applyUi();
     }
 
@@ -395,8 +399,8 @@ public class MainActivity extends Activity {
     }
 
     // ---------- klik ----------
-    private void onItemClick(int pos) {
-        if (tab == TAB_VIDEOS) {
+    private void onItemClick(int page, int pos) {
+        if (page == TAB_VIDEOS) {
             if (videoAdapter.selectMode) {
                 long id = all.get(pos).id;
                 if (!videoAdapter.selected.remove(id)) videoAdapter.selected.add(id);
@@ -405,7 +409,7 @@ public class MainActivity extends Activity {
             } else {
                 VideoActions.play(this, all, pos);
             }
-        } else if (tab == TAB_FOLDERS) {
+        } else if (page == TAB_FOLDERS) {
             Folder f = folders.get(pos);
             openList("folder", f.id, f.name);
         } else {
@@ -422,14 +426,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void onItemLongClick(int pos) {
-        if (tab == TAB_VIDEOS) {
+    private void onItemLongClick(int page, int pos) {
+        if (page == TAB_VIDEOS) {
             if (videoAdapter.selectMode) {
-                onItemClick(pos);
+                onItemClick(page, pos);
                 return;
             }
             VideoActions.showOptions(this, all.get(pos), null, REQ_DELETE, this::reload);
-        } else if (tab == TAB_PLAYLISTS && pos > 0) {
+        } else if (page == TAB_PLAYLISTS && pos > 0) {
             String n = playlists.get(pos - 1);
             new AlertDialog.Builder(this, VideoActions.DIALOG_THEME)
                     .setTitle("Hapus playlist \"" + n + "\"?")
@@ -454,6 +458,7 @@ public class MainActivity extends Activity {
     // ---------- mode pilih ----------
     private void enterSelect() {
         tab = TAB_VIDEOS;
+        pager.setCurrentItem(TAB_VIDEOS, true);
         videoAdapter.selectMode = true;
         videoAdapter.selected.clear();
         applyUi();
