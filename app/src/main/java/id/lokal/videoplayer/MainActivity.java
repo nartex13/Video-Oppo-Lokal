@@ -12,7 +12,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.format.Formatter;
+import android.view.GestureDetector;
 import android.view.Menu;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -87,7 +89,9 @@ public class MainActivity extends Activity {
             final int idx = i;
             tabText[i] = findViewById(textIds[i]);
             tabLine[i] = findViewById(lineIds[i]);
-            findViewById(tabIds[i]).setOnClickListener(v -> selectTab(idx));
+            findViewById(tabIds[i]).setOnClickListener(v -> {
+                if (idx != tab) switchTabAnimated(idx);
+            });
         }
 
         ThumbLoader thumbs = new ThumbLoader(this);
@@ -106,6 +110,7 @@ public class MainActivity extends Activity {
         });
 
         list.setOnItemClickListener((p, v, pos, id) -> onItemClick(pos));
+        setupSwipe();
         list.setOnItemLongClickListener((p, v, pos, id) -> {
             onItemLongClick(pos);
             return true;
@@ -312,6 +317,41 @@ public class MainActivity extends Activity {
         findViewById(R.id.meLastLabel).setVisibility(last == null ? View.GONE : View.VISIBLE);
         findViewById(R.id.meLast).setVisibility(last == null ? View.GONE : View.VISIBLE);
         ((TextView) findViewById(R.id.meLastTitle)).setText(Store.lastTitle(this));
+    }
+
+    /** Geser kiri/kanan di daftar untuk pindah tab. Scroll atas-bawah tetap normal. */
+    private void setupSwipe() {
+        final float density = getResources().getDisplayMetrics().density;
+        GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                if (e1 == null || me || videoAdapter.selectMode) return false;
+                float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
+                if (Math.abs(dx) < 80 * density || Math.abs(dx) < Math.abs(dy) * 1.5f) return false;
+                int next = tab + (dx < 0 ? 1 : -1);
+                if (next < TAB_VIDEOS || next > TAB_PLAYLISTS) return false;
+                switchTabAnimated(next);
+                return true;
+            }
+        });
+        View.OnTouchListener tl = (v, ev) -> {
+            gd.onTouchEvent(ev);
+            return false; // jangan "makan" sentuhan: klik & scroll daftar tetap jalan
+        };
+        list.setOnTouchListener(tl);
+        empty.setOnTouchListener(tl);
+    }
+
+    private void switchTabAnimated(int next) {
+        boolean forward = next > tab;
+        selectTab(next);
+        float w = list.getWidth() > 0 ? list.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        for (View v : new View[]{list, empty}) {
+            v.animate().cancel();
+            v.setTranslationX(forward ? w * 0.25f : -w * 0.25f);
+            v.setAlpha(0f);
+            v.animate().translationX(0f).alpha(1f).setDuration(180).start();
+        }
     }
 
     private void selectTab(int i) {

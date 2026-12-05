@@ -55,6 +55,11 @@ if [ -n "$B" ]; then
   shot 5-pilih 2
 fi
 
+# Tes swipe: dari tab Videos geser ke kiri, harus pindah ke Folders
+start_main; sleep 5
+adb shell input swipe 900 1300 150 1320 150
+shot 7-swipe-ke-folders 2
+
 # Pemutar
 adb shell am force-stop $PKG
 adb shell am start -W -a android.intent.action.VIEW -t video/mp4 \

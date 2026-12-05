@@ -73,7 +73,7 @@
             android:background="@drawable/card_bg"
             android:lineSpacingExtra="4dp"
             android:padding="16dp"
-            android:text="Videos 2.0\nPemutar video offline dengan mesin LibVLC (codec lengkap). Tanpa iklan, tanpa izin internet, tanpa update otomatis."
+            android:text="Videos 2.2\nPemutar video offline dengan mesin LibVLC (codec lengkap). Tanpa iklan, tanpa izin internet, tanpa update otomatis."
             android:textColor="#B0B0B0"
             android:textSize="14sp" />
     </LinearLayout>
